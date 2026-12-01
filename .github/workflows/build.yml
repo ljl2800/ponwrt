@@ -1,0 +1,57 @@
+name: Build PonWrt Firmware
+
+on:
+  workflow_dispatch: # 允许在网页上手动点击触发编译
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt update -y
+          sudo apt full-upgrade -y
+          # 使用 README 中提供的一键安装脚本，最省事
+          sudo bash -c 'bash <(curl -s https://build-scripts.immortalwrt.org/init_build_environment.sh)'
+
+      - name: Update and Install Feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Prepare Configuration
+        run: |
+          # 这里需要根据你的具体设备选择配置文件
+          # 如果你是 AN7581 芯片（比如烽火、诺基亚部分型号），用下面这行：
+          cp configs/an7581.config .config
+          
+          # 如果你是 AN7583 芯片（比如 Nokia XG-040G-MF），请把上面那行注释掉，改用这行：
+          # cp configs/an7583.config .config
+          
+          # 生成默认配置
+          make defconfig
+
+      - name: Download DL Packages (Optional)
+        run: |
+          # 预下载软件包，防止编译中途因网络原因失败
+          make download -j8
+
+      - name: Compile Firmware
+        run: |
+          # 使用所有 CPU 核心进行编译，忽略单线程的错误继续编译
+          make -j$(nproc) || make -j1 V=s
+        timeout-minutes: 360 # 设置超时时间为 6 小时（GitHub 免费版上限）
+
+      - name: Upload Firmware Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PonWrt-Firmware
+          # 打包 AN7581 和 AN7583 的输出目录
+          path: |
+            bin/targets/airoha/an7581/*
+            bin/targets/airoha/an7583/*
+          if-no-files-found: error
